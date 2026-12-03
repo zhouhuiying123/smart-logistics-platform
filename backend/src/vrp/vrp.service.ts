@@ -7,6 +7,13 @@ import { solveCvrp, CvrpInput } from './cvrp';
 import { solveNsga2 } from './nsga2';
 import { PreviewStore } from './preview-store';
 
+function deliveryWindow(order: any) {
+  return {
+    start: order.deliveryWindowStart ?? order.customer.timeWindowStart,
+    end: order.deliveryWindowEnd ?? order.customer.timeWindowEnd,
+  };
+}
+
 @Injectable()
 export class VrpService {
   constructor(
@@ -75,16 +82,18 @@ export class VrpService {
     const timed = dto.algorithm !== 'CVRP-GA';
     if (
       timed &&
-      orders.some(
-        ({ customer: c }) =>
-          !Number.isFinite(c.timeWindowStart) ||
-          !Number.isFinite(c.timeWindowEnd) ||
-          !Number.isFinite(c.serviceTime) ||
-          c.timeWindowStart < 0 ||
-          c.timeWindowEnd > 1440 ||
-          c.timeWindowStart > c.timeWindowEnd ||
-          c.serviceTime < 0,
-      )
+      orders.some((order) => {
+        const window = deliveryWindow(order);
+        return (
+          !Number.isFinite(window.start) ||
+          !Number.isFinite(window.end) ||
+          !Number.isFinite(order.customer.serviceTime) ||
+          window.start < 0 ||
+          window.end > 1440 ||
+          window.start >= window.end ||
+          order.customer.serviceTime < 0
+        );
+      })
     ) {
       throw new BadRequestException(
         '客户时间窗必须满足 0 ≤ 开始 ≤ 结束 ≤ 1440，服务时长必须非负',
@@ -96,8 +105,8 @@ export class VrpService {
         pointIndex: indices.get(o.customerId)!,
         weight: o.weight,
         volume: o.volume,
-        timeWindowStart: o.customer.timeWindowStart,
-        timeWindowEnd: o.customer.timeWindowEnd,
+        timeWindowStart: deliveryWindow(o).start,
+        timeWindowEnd: deliveryWindow(o).end,
         serviceTime: o.customer.serviceTime,
       })),
       vehicles: vehicles.map((v) => ({
@@ -165,8 +174,8 @@ export class VrpService {
                 lng: o.customer.lng,
                 lat: o.customer.lat,
                 ...r.schedule![i],
-                timeWindowStart: o.customer.timeWindowStart,
-                timeWindowEnd: o.customer.timeWindowEnd,
+                timeWindowStart: deliveryWindow(o).start,
+                timeWindowEnd: deliveryWindow(o).end,
                 serviceTime: o.customer.serviceTime,
               };
             }),
@@ -236,8 +245,8 @@ export class VrpService {
             ...(timed
               ? {
                   ...r.schedule![i],
-                  timeWindowStart: o.customer.timeWindowStart,
-                  timeWindowEnd: o.customer.timeWindowEnd,
+                  timeWindowStart: deliveryWindow(o).start,
+                  timeWindowEnd: deliveryWindow(o).end,
                   serviceTime: o.customer.serviceTime,
                 }
               : {}),
