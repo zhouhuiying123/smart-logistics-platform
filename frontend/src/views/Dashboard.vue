@@ -57,7 +57,7 @@ const stats = computed(() => {
 
   const windowEndMap = new Map<number, number>()
   for (const o of orders.value) {
-    const end = o.customer?.timeWindowEnd
+    const end = o.deliveryWindowEnd ?? o.customer?.timeWindowEnd
     if (typeof end === 'number') windowEndMap.set(o.id, end)
   }
   let checkedStops = 0

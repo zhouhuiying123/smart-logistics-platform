@@ -5,16 +5,56 @@ import { ordersApi, type Order } from '@/api/orders'
 import { vehiclesApi, type Vehicle } from '@/api/vehicles'
 import { driversApi, type Driver } from '@/api/drivers'
 import { ORDER_STATUS_LABEL, VEHICLE_STATUS_LABEL, DRIVER_STATUS_LABEL } from '@/constants/status'
+import { geocodeAddress } from '@/map/geocoding'
 
 type Tab = 'customers' | 'orders' | 'vehicles' | 'drivers'
 type Row = Record<string, any>
 
 function formatCell(row: Row, key: string) {
   const v = row[key]
+  if (key === 'priority') return priorityLabel(v)
   if (key !== 'status' || v == null) return v ?? '—'
   if (activeTab.value === 'orders') return ORDER_STATUS_LABEL[v] ?? v
   if (activeTab.value === 'vehicles') return VEHICLE_STATUS_LABEL[v] ?? v
   return DRIVER_STATUS_LABEL[v] ?? v
+}
+
+function priorityLabel(value: unknown) {
+  const priority = Number(value)
+  if (priority >= 2) return '紧急'
+  if (priority === 1) return '优先'
+  return '普通'
+}
+
+function minutesToTime(value: unknown) {
+  const minutes = Number(value)
+  if (!Number.isFinite(minutes) || minutes < 0) return ''
+  const safeMinutes = Math.min(Math.floor(minutes), 1439)
+  return `${String(Math.floor(safeMinutes / 60)).padStart(2, '0')}:${String(safeMinutes % 60).padStart(2, '0')}`
+}
+
+function timeToMinutes(value: unknown): number | null {
+  if (value === '' || value === null || value === undefined) return null
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  const match = String(value).match(/^(\d{2}):(\d{2})$/)
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (hours > 23 || minutes > 59) return null
+  return hours * 60 + minutes
+}
+
+function formatMinutes(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  if (value >= 1440) return '24:00'
+  return minutesToTime(value)
+}
+
+function formatOrderTime(value?: string) {
+  if (!value) return '保存时自动记录当前时间'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
 }
 type Field = { key: string; label: string; type?: string; min?: number; step?: number; required?: boolean }
 
@@ -32,24 +72,43 @@ const vehicles = ref<Vehicle[]>([])
 const drivers = ref<Driver[]>([])
 const editingId = ref<number | null>(null)
 const saving = ref(false)
+const geocoding = ref(false)
+const addressStatus = ref<'idle' | 'success' | 'error'>('idle')
+const addressError = ref('')
+const resolvedAddress = ref('')
+const originalAddress = ref('')
+const originalCoordinates = ref({ lng: Number.NaN, lat: Number.NaN })
+const addressRequestId = ref(0)
 const error = ref('')
 const notice = ref('')
 const draft = reactive<Row>({})
+let pendingAddressLookup: { address: string; promise: Promise<boolean> } | null = null
+
+const addressHint = computed(() => {
+  if (geocoding.value) return '正在根据地址查询地图坐标…'
+  if (addressStatus.value === 'error') return addressError.value
+  if (addressStatus.value === 'success' && Number.isFinite(draft.lng) && Number.isFinite(draft.lat)) {
+    return `已自动定位：${Number(draft.lng).toFixed(6)}，${Number(draft.lat).toFixed(6)}`
+  }
+  return '填写详细地址，离开输入框后自动定位并生成经纬度。'
+})
 
 const fields = computed<Field[]>(() => {
   if (activeTab.value === 'customers') return [
     { key: 'name', label: '客户名称', required: true }, { key: 'phone', label: '电话', required: true },
-    { key: 'address', label: '地址', required: true }, { key: 'lng', label: '经度', type: 'number', step: 0.000001, required: true },
-    { key: 'lat', label: '纬度', type: 'number', step: 0.000001, required: true },
-    { key: 'timeWindowStart', label: '时间窗开始（分钟）', type: 'number', min: 0, required: true },
-    { key: 'timeWindowEnd', label: '时间窗结束（分钟）', type: 'number', min: 0, required: true },
-    { key: 'serviceTime', label: '服务时长（分钟）', type: 'number', min: 0 },
+    { key: 'address', label: '地址', required: true },
+    { key: 'timeWindowStart', label: '常规最早收货时间', type: 'time', required: true },
+    { key: 'timeWindowEnd', label: '常规最晚收货时间', type: 'time', required: true },
+    { key: 'serviceTime', label: '预计卸货与签收时长（分钟）', type: 'number', min: 0 },
   ]
   if (activeTab.value === 'orders') return [
+    { key: 'createdAt', label: '下单时间', type: 'order-created' },
     { key: 'customerId', label: '客户', type: 'customer', required: true },
     { key: 'weight', label: '重量（kg）', type: 'number', min: 0, step: 0.1, required: true },
     { key: 'volume', label: '体积（m³）', type: 'number', min: 0, step: 0.01, required: true },
-    { key: 'priority', label: '优先级', type: 'number', step: 1 },
+    { key: 'deliveryWindowStart', label: '最早可收货时间', type: 'time' },
+    { key: 'deliveryWindowEnd', label: '最晚要求送达时间', type: 'time' },
+    { key: 'priority', label: '配送优先级', type: 'priority', required: true },
   ]
   if (activeTab.value === 'vehicles') return [
     { key: 'plate', label: '车牌号', required: true },
@@ -65,28 +124,46 @@ const fields = computed<Field[]>(() => {
 })
 
 const columns = computed(() => {
-  if (activeTab.value === 'customers') return [{ key: 'name', label: '客户' }, { key: 'phone', label: '电话' }, { key: 'address', label: '地址' }, { key: 'lng', label: '经度' }, { key: 'lat', label: '纬度' }]
-  if (activeTab.value === 'orders') return [{ key: 'id', label: '编号' }, { key: 'customerName', label: '客户' }, { key: 'weight', label: '重量' }, { key: 'volume', label: '体积' }, { key: 'status', label: '状态' }]
+  if (activeTab.value === 'customers') return [{ key: 'name', label: '客户' }, { key: 'phone', label: '电话' }, { key: 'address', label: '地址' }, { key: 'receivingWindowLabel', label: '常规收货时间' }]
+  if (activeTab.value === 'orders') return [{ key: 'id', label: '编号' }, { key: 'customerName', label: '客户' }, { key: 'createdAtLabel', label: '下单时间' }, { key: 'deliveryWindowLabel', label: '要求送达时段' }, { key: 'priority', label: '配送优先级' }, { key: 'weight', label: '重量' }, { key: 'volume', label: '体积' }, { key: 'status', label: '状态' }]
   if (activeTab.value === 'vehicles') return [{ key: 'plate', label: '车牌' }, { key: 'capacityW', label: '载重' }, { key: 'capacityV', label: '容积' }, { key: 'status', label: '状态' }]
   return [{ key: 'name', label: '司机' }, { key: 'phone', label: '电话' }, { key: 'license', label: '驾驶证号' }, { key: 'status', label: '状态' }]
 })
 
 const records = computed<Row[]>(() => {
-  if (activeTab.value === 'customers') return customers.value
+  if (activeTab.value === 'customers') return customers.value.map((customer) => ({
+    ...customer,
+    receivingWindowLabel: `${formatMinutes(customer.timeWindowStart)}–${formatMinutes(customer.timeWindowEnd)}`,
+  }))
   if (activeTab.value === 'orders') return orders.value
     .filter((o) => orderStatusFilter.value === 'ALL' || o.status === orderStatusFilter.value)
-    .map((order) => ({ ...order, customerName: order.customer?.name ?? `客户 #${order.customerId}` }))
+    .map((order) => ({
+      ...order,
+      customerName: order.customer?.name ?? `客户 #${order.customerId}`,
+      createdAtLabel: formatOrderTime(order.createdAt),
+      deliveryWindowLabel: order.deliveryWindowStart != null && order.deliveryWindowEnd != null
+        ? `${formatMinutes(order.deliveryWindowStart)}–${formatMinutes(order.deliveryWindowEnd)}`
+        : '按客户常规时间',
+    }))
   if (activeTab.value === 'vehicles') return vehicles.value
   return drivers.value
 })
 
 function resetDraft() {
   editingId.value = null
+  originalAddress.value = ''
+  originalCoordinates.value = { lng: Number.NaN, lat: Number.NaN }
+  resolvedAddress.value = ''
+  addressStatus.value = 'idle'
+  addressError.value = ''
+  geocoding.value = false
+  addressRequestId.value += 1
+  pendingAddressLookup = null
   Object.keys(draft).forEach((key) => delete draft[key])
   const values: Row = activeTab.value === 'customers'
-    ? { name: '', phone: '', address: '', lng: 120.16, lat: 30.26, timeWindowStart: 480, timeWindowEnd: 1080, serviceTime: 10 }
+    ? { name: '', phone: '', address: '', lng: null, lat: null, timeWindowStart: '08:00', timeWindowEnd: '18:00', serviceTime: 10 }
     : activeTab.value === 'orders'
-      ? { customerId: customers.value[0]?.id ?? '', weight: 10, volume: 0.1, priority: 0 }
+      ? { customerId: customers.value[0]?.id ?? '', weight: 10, volume: 0.1, deliveryWindowStart: '', deliveryWindowEnd: '', priority: 0 }
       : activeTab.value === 'vehicles'
         ? { plate: '', capacityW: 200, capacityV: 5 }
         : { name: '', phone: '', license: '' }
@@ -94,6 +171,67 @@ function resetDraft() {
 }
 
 watch(activeTab, () => { error.value = ''; notice.value = ''; orderStatusFilter.value = 'ALL'; resetDraft() })
+watch(() => draft.address, (value) => {
+  if (activeTab.value !== 'customers') return
+  const address = String(value ?? '').trim()
+  if (address === resolvedAddress.value) return
+  addressRequestId.value += 1
+  pendingAddressLookup = null
+  geocoding.value = false
+  addressError.value = ''
+  addressStatus.value = 'idle'
+
+  if (address && address === originalAddress.value && Number.isFinite(originalCoordinates.value.lng) && Number.isFinite(originalCoordinates.value.lat)) {
+    draft.lng = originalCoordinates.value.lng
+    draft.lat = originalCoordinates.value.lat
+    resolvedAddress.value = address
+    addressStatus.value = 'success'
+  }
+})
+
+async function resolveCustomerAddress() {
+  const address = String(draft.address ?? '').trim()
+  if (!address) {
+    addressStatus.value = 'error'
+    addressError.value = '请先输入详细地址。'
+    return false
+  }
+  if (address === resolvedAddress.value && Number.isFinite(draft.lng) && Number.isFinite(draft.lat)) return true
+  if (pendingAddressLookup?.address === address) return pendingAddressLookup.promise
+
+  const requestId = addressRequestId.value + 1
+  addressRequestId.value = requestId
+  geocoding.value = true
+  addressStatus.value = 'idle'
+  addressError.value = ''
+  const promise = (async () => {
+    try {
+      const coordinates = await geocodeAddress(address)
+      if (requestId !== addressRequestId.value) return false
+      if (!coordinates) {
+        addressStatus.value = 'error'
+        addressError.value = '没有找到匹配地址，请补充城市、区县和街道后重试。'
+        return false
+      }
+      draft.lng = coordinates.lng
+      draft.lat = coordinates.lat
+      resolvedAddress.value = address
+      addressStatus.value = 'success'
+      return true
+    } catch (e: any) {
+      if (requestId !== addressRequestId.value) return false
+      addressStatus.value = 'error'
+      addressError.value = e?.message ?? '地址定位失败，请检查地图服务配置和网络后重试。'
+      return false
+    } finally {
+      if (requestId === addressRequestId.value) geocoding.value = false
+    }
+  })()
+  pendingAddressLookup = { address, promise }
+  const result = await promise
+  if (pendingAddressLookup?.promise === promise) pendingAddressLookup = null
+  return result
+}
 
 async function loadAll() {
   const [customerRows, orderRows, vehicleRows, driverRows] = await Promise.all([
@@ -108,9 +246,19 @@ async function loadAll() {
 
 function edit(row: Row) {
   editingId.value = row.id
+  originalAddress.value = String(row.address ?? '').trim()
+  originalCoordinates.value = { lng: Number(row.lng), lat: Number(row.lat) }
+  resolvedAddress.value = originalAddress.value
+  addressStatus.value = Number.isFinite(originalCoordinates.value.lng) && Number.isFinite(originalCoordinates.value.lat) ? 'success' : 'idle'
+  addressError.value = ''
   Object.keys(draft).forEach((key) => delete draft[key])
-  const keys = fields.value.map((field) => field.key)
-  Object.assign(draft, Object.fromEntries(keys.map((key) => [key, row[key] ?? ''])))
+  const keys = [...fields.value.filter((field) => field.type !== 'order-created').map((field) => field.key), ...(activeTab.value === 'customers' ? ['lng', 'lat'] : [])]
+  Object.assign(draft, Object.fromEntries(keys.map((key) => {
+    if (key === 'timeWindowStart' || key === 'timeWindowEnd' || key === 'deliveryWindowStart' || key === 'deliveryWindowEnd') {
+      return [key, row[key] == null ? '' : minutesToTime(row[key])]
+    }
+    return [key, row[key] ?? '']
+  })))
   error.value = ''
   notice.value = ''
 }
@@ -128,10 +276,31 @@ async function save() {
   try {
     const id = editingId.value
     if (activeTab.value === 'customers') {
+      if (!(await resolveCustomerAddress())) return
       const data = { ...draft } as Partial<Customer>
+      const start = timeToMinutes(draft.timeWindowStart)
+      const end = timeToMinutes(draft.timeWindowEnd)
+      if (start === null || end === null || start >= end) {
+        error.value = '请设置有效的常规收货时段，结束时间需晚于开始时间。'
+        return
+      }
+      data.timeWindowStart = start
+      data.timeWindowEnd = end
       if (id) await customersApi.update(id, data); else await customersApi.create(data)
     } else if (activeTab.value === 'orders') {
       const data = { ...draft } as Partial<Order>
+      const start = timeToMinutes(draft.deliveryWindowStart)
+      const end = timeToMinutes(draft.deliveryWindowEnd)
+      if ((start === null) !== (end === null)) {
+        error.value = '请同时填写最早可收货时间和最晚要求送达时间；留空则使用客户常规时间。'
+        return
+      }
+      if (start !== null && end !== null && start >= end) {
+        error.value = '最晚要求送达时间必须晚于最早可收货时间。'
+        return
+      }
+      data.deliveryWindowStart = start
+      data.deliveryWindowEnd = end
       if (id) await ordersApi.update(id, data); else await ordersApi.create(data)
     } else if (activeTab.value === 'vehicles') {
       const data = { ...draft } as Partial<Vehicle>
@@ -188,13 +357,34 @@ onMounted(async () => {
         <form @submit.prevent="save">
           <label v-for="field in fields" :key="field.key">
             <span>{{ field.label }}</span>
-            <select v-if="field.type === 'customer'" v-model.number="draft[field.key]" required>
+            <div v-if="field.type === 'order-created'" class="readonly-value">
+              {{ editingId ? formatOrderTime(orders.find((order) => order.id === editingId)?.createdAt) : '保存后自动记录当前时间' }}
+            </div>
+            <select v-else-if="field.type === 'customer'" v-model.number="draft[field.key]" required>
               <option disabled value="">请选择客户</option>
               <option v-for="customer in customers" :key="customer.id" :value="customer.id">#{{ customer.id }} {{ customer.name }}</option>
             </select>
+            <select v-else-if="field.type === 'priority'" v-model.number="draft[field.key]" required>
+              <option :value="0">普通</option>
+              <option :value="1">优先</option>
+              <option :value="2">紧急</option>
+            </select>
             <select v-else-if="field.type === 'vehicle-status'" v-model="draft[field.key]"><option value="IDLE">空闲</option><option value="MAINTENANCE">维修</option></select>
             <select v-else-if="field.type === 'driver-status'" v-model="draft[field.key]"><option value="AVAILABLE">可用</option><option value="OFF">休息</option></select>
-            <input v-else v-model="draft[field.key]" :type="field.type ?? 'text'" :min="field.min" :step="field.step" :required="field.required" />
+            <input
+              v-else
+              v-model="draft[field.key]"
+              :type="field.type ?? 'text'"
+              :min="field.min"
+              :step="field.step"
+              :required="field.required"
+              :placeholder="field.key === 'address' ? '例如：杭州市西湖区文三路 100 号' : undefined"
+              @blur="field.key === 'address' && activeTab === 'customers' ? resolveCustomerAddress() : undefined"
+            />
+            <small v-if="field.key === 'address' && activeTab === 'customers'" class="address-hint" :class="{ error: addressStatus === 'error', success: addressStatus === 'success' }" role="status" aria-live="polite">{{ addressHint }}</small>
+            <small v-if="field.key === 'timeWindowEnd' && activeTab === 'customers'" class="field-hint">客户常规可收货时段；订单可单独设置送达时间。</small>
+            <small v-if="field.key === 'deliveryWindowEnd' && activeTab === 'orders'" class="field-hint">下单时间由系统自动记录。留空则按该客户的常规收货时段配送。</small>
+            <small v-if="field.key === 'priority' && activeTab === 'orders'" class="field-hint">当前优先级用于订单标记和查看，不会改变路线算法的分配顺序。</small>
           </label>
           <p v-if="activeTab === 'orders' && !customers.length" class="muted">请先创建客户，再录入订单。</p>
           <div class="form-actions">
@@ -262,6 +452,11 @@ onMounted(async () => {
   outline: none; border-color: var(--c-accent);
   box-shadow: 0 0 0 3px var(--c-accent-soft);
 }
+.readonly-value { padding: 9px 11px; border: 1px solid var(--c-line); border-radius: 8px; background: #f8fafc; color: var(--c-text-2); font-size: 14px; }
+.field-hint { display: block; margin: -2px 0 0; color: var(--c-text-3); font-size: 12px; font-weight: 400; line-height: 1.45; }
+.address-hint { display: block; margin: -2px 0 0; color: var(--c-text-3); font-size: 12px; font-weight: 400; line-height: 1.45; }
+.address-hint.success { color: var(--c-success); }
+.address-hint.error { color: var(--c-danger); white-space: normal; }
 .form-actions { display: flex; gap: 10px; margin-top: 6px; }
 .form-actions button { border-radius: 8px; padding: 10px 18px; cursor: pointer; font-size: 14px; }
 .primary:hover:not(:disabled) { background: var(--c-primary-strong); }

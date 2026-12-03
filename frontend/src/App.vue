@@ -29,7 +29,10 @@ function isActive(to: string) {
     <header class="top-bar">
       <div class="brand">
         <span class="brand-icon" v-html="icons['/tasks']" />
-        智慧物流配送与路径优化平台
+        <span class="brand-copy">
+          <small>SMART LOGISTICS</small>
+          <strong>智慧物流配送与路径优化平台</strong>
+        </span>
       </div>
       <nav class="nav">
         <RouterLink
@@ -94,64 +97,91 @@ body {
 .top-bar {
   display: flex;
   align-items: center;
-  padding: 0 32px;
-  height: 72px;
-  background: linear-gradient(90deg, var(--c-primary-strong), var(--c-primary));
+  padding: 0 36px;
+  min-height: 98px;
+  background: linear-gradient(105deg, #326a91, #3a7398 55%, #326b91);
   color: #fff;
-  gap: 40px;
-  box-shadow: 0 2px 12px rgba(20, 46, 77, 0.18);
+  gap: 32px;
+  box-shadow: 0 3px 16px rgba(20, 46, 77, 0.12);
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
+  gap: 13px;
   white-space: nowrap;
+  flex: none;
 }
-.brand-icon,
-.nav-icon { display: inline-flex; }
-.brand-icon svg { width: 26px; height: 26px; }
+.brand-icon { width: 50px; height: 50px; display: grid; place-items: center; color: #fff; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: 12px; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.brand-icon svg { width: 27px; height: 27px; }
+.brand-copy { display: flex; flex-direction: column; gap: 3px; }
+.brand-copy small { color: rgba(255, 255, 255, 0.76); font-size: 9px; font-weight: 700; letter-spacing: 2.2px; line-height: 1; }
+.brand-copy strong { color: #fff; font-size: 27px; font-weight: 780; letter-spacing: 1.2px; line-height: 1.2; text-shadow: 0 1px 10px rgba(11, 35, 55, 0.18); }
+.nav-icon { display: inline-flex; flex: none; }
 .nav-icon svg { width: 19px; height: 19px; }
-.nav { display: flex; gap: 8px; height: 100%; }
+.nav { display: flex; align-items: flex-end; align-self: stretch; gap: 3px; min-width: 0; height: auto; border-bottom: 1px solid rgba(255, 255, 255, 0.24); }
 .nav-link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 72px;
-  color: rgba(255, 255, 255, 0.75);
-  padding: 0 20px;
-  font-size: 16px;
-  letter-spacing: 0.5px;
+  height: 48px;
+  color: rgba(255, 255, 255, 0.82);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
   text-decoration: none;
-  position: relative;
-  transition: color 0.2s;
+  white-space: nowrap;
+  transition: color 0.18s, background 0.18s, border-color 0.18s;
 }
-.nav-link:hover { color: #fff; }
-.nav-link.active { color: #fff; font-weight: 600; }
-.nav-link.active::after {
-  content: "";
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 0;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: #fff;
-}
+.nav-link:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.nav-link.active { height: 57px; margin-bottom: -1px; color: #fff; border-color: rgba(12, 38, 60, 0.28); border-bottom-color: #285777; background: #285777; font-weight: 750; }
+.nav-link.active .nav-icon { color: #a9d1ec; }
+.nav-link:focus-visible { outline: 3px solid rgba(255, 255, 255, 0.62); outline-offset: 2px; }
 .ws-status {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(255, 255, 255, 0.94);
   padding: 6px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 999px;
+  background: rgba(20, 46, 77, 0.18);
 }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #b3544c; }
 .dot.on { background: #6fcf97; box-shadow: 0 0 6px rgba(111, 207, 151, 0.8); }
 .main { flex: 1; padding: 24px 28px; overflow: auto; }
+@media (max-width: 1240px) {
+  .top-bar { gap: 18px; padding-inline: 24px; }
+  .brand-copy strong { font-size: 22px; letter-spacing: 0.6px; }
+  .brand-icon { width: 46px; height: 46px; }
+  .nav { gap: 6px; }
+  .nav-link { gap: 6px; padding-inline: 11px; font-size: 15px; }
+}
+@media (max-width: 980px) {
+  .top-bar { min-height: 0; flex-wrap: wrap; gap: 10px 16px; padding: 14px 20px 0; }
+  .brand-copy strong { font-size: 20px; }
+  .nav { order: 3; align-self: auto; width: 100%; height: 49px; overflow-x: auto; padding: 0 2px; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav-link { flex: none; }
+  .ws-status { margin-left: auto; }
+}
+@media (max-width: 560px) {
+  .top-bar { padding-inline: 14px; }
+  .brand { gap: 9px; }
+  .brand-icon { width: 38px; height: 38px; border-radius: 10px; }
+  .brand-icon svg { width: 23px; height: 23px; }
+  .brand-copy small { font-size: 8px; letter-spacing: 1.7px; }
+  .brand-copy strong { font-size: clamp(17px, 4.5vw, 20px); letter-spacing: 0; }
+  .ws-status { padding: 5px 9px; font-size: 12px; }
+  .nav-link { height: 46px; padding-inline: 11px; font-size: 14px; }
+  .nav-link.active { height: 49px; }
+  .nav-icon svg { width: 17px; height: 17px; }
+  .main { padding: 16px 14px; }
+}
 </style>
