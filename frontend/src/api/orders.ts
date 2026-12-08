@@ -20,6 +20,9 @@ export interface Order {
   volume: number
   status: 'PENDING' | 'ASSIGNED' | 'IN_TRANSIT' | 'DELIVERED' | 'FAILED' | 'CANCELLED'
   priority?: number
+  createdAt?: string
+  deliveryWindowStart?: number | null
+  deliveryWindowEnd?: number | null
 }
 
 export const ordersApi = {
