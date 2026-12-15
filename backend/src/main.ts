@@ -43,7 +43,7 @@ async function bootstrap() {
         '### 统一约定',
         '',
         '- 错误响应格式：`{ statusCode, message, error }`',
-        '- 订单状态机：`PENDING → ASSIGNED → IN_TRANSIT → DELIVERED / FAILED / CANCELLED`',
+        '- 订单状态机：`PENDING → ASSIGNED → IN_TRANSIT → DELIVERED / CANCELLED`（`FAILED` 仅枚举保留，当前版本不触发）',
         '- 调度任务状态机：`CREATED → ASSIGNED → STARTED → COMPLETED / CANCELLED`',
         '- 订单与任务状态由调度任务流转自动更新，请勿直接修改活动任务的关联资源',
       ].join('\n'),
