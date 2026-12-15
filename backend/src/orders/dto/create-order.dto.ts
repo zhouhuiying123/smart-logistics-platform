@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
 
 export class CreateOrderDto {
   @ApiProperty({ example: 1, description: '客户 ID' })
@@ -24,6 +24,14 @@ export class CreateOrderDto {
   @IsOptional()
   @IsInt()
   priority?: number;
+
+  @ApiPropertyOptional({ example: 540, description: '订单最早可收货时间（分钟，0=00:00）' })
+  @IsOptional() @IsInt() @Min(0) @Max(1440)
+  deliveryWindowStart?: number | null;
+
+  @ApiPropertyOptional({ example: 720, description: '订单最晚要求送达时间（分钟，0=00:00）' })
+  @IsOptional() @IsInt() @Min(0) @Max(1440)
+  deliveryWindowEnd?: number | null;
 }
 
 export class UpdateOrderDto {
@@ -31,4 +39,6 @@ export class UpdateOrderDto {
   @IsOptional() @IsNumber() @Min(0) weight?: number;
   @IsOptional() @IsNumber() @Min(0) volume?: number;
   @IsOptional() @IsInt() priority?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1440) deliveryWindowStart?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1440) deliveryWindowEnd?: number | null;
 }

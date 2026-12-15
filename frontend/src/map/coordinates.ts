@@ -36,6 +36,16 @@ function wgs84ToGcj02(lng: number, lat: number) {
   return { lng: lng + dLng, lat: lat + dLat }
 }
 
+function gcj02ToWgs84(lng: number, lat: number) {
+  if (outsideChina(lng, lat)) return { lng, lat }
+  let result = { lng, lat }
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const converted = wgs84ToGcj02(result.lng, result.lat)
+    result = { lng: result.lng + lng - converted.lng, lat: result.lat + lat - converted.lat }
+  }
+  return result
+}
+
 /** Convert API WGS84 coordinates into the BD09 coordinates used by Baidu Maps. */
 export function toBaiduCoordinates(lng: number, lat: number) {
   const gcj = wgs84ToGcj02(lng, lat)
@@ -45,4 +55,14 @@ export function toBaiduCoordinates(lng: number, lat: number) {
     lng: z * Math.cos(theta) + 0.0065,
     lat: z * Math.sin(theta) + 0.006,
   }
+}
+
+/** Convert a Baidu BD09 coordinate to the WGS84 coordinates stored by the API. */
+export function fromBaiduCoordinates(lng: number, lat: number) {
+  const x = lng - 0.0065
+  const y = lat - 0.006
+  const z = Math.sqrt(x * x + y * y) - 0.00002 * Math.sin(y * X_PI)
+  const theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI)
+  const gcj = { lng: z * Math.cos(theta), lat: z * Math.sin(theta) }
+  return gcj02ToWgs84(gcj.lng, gcj.lat)
 }

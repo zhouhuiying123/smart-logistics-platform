@@ -29,8 +29,8 @@ export function fingerprint(orders: any[], vehicles: any[]) {
         o.volume,
         o.customer.lng,
         o.customer.lat,
-        o.customer.timeWindowStart,
-        o.customer.timeWindowEnd,
+        o.deliveryWindowStart ?? o.customer.timeWindowStart,
+        o.deliveryWindowEnd ?? o.customer.timeWindowEnd,
         o.customer.serviceTime,
       ]),
     vehicles: [...vehicles]

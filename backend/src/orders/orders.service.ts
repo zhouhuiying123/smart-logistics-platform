@@ -7,11 +7,23 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto, UpdateOrderDto } from './dto/create-order.dto';
 
+function validateDeliveryWindow(start?: number | null, end?: number | null) {
+  const hasStart = start !== undefined && start !== null;
+  const hasEnd = end !== undefined && end !== null;
+  if (hasStart !== hasEnd) {
+    throw new BadRequestException('请同时填写最早可收货时间和最晚要求送达时间');
+  }
+  if (hasStart && hasEnd && start! >= end!) {
+    throw new BadRequestException('最晚要求送达时间必须晚于最早可收货时间');
+  }
+}
+
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreateOrderDto) {
+    validateDeliveryWindow(dto.deliveryWindowStart, dto.deliveryWindowEnd);
     const customer = await this.prisma.customer.findUnique({
       where: { id: dto.customerId },
     });
@@ -52,6 +64,10 @@ export class OrdersService {
       });
       if (!c) throw new BadRequestException(`客户 ${dto.customerId} 不存在`);
     }
+    validateDeliveryWindow(
+      dto.deliveryWindowStart === undefined ? current.deliveryWindowStart : dto.deliveryWindowStart,
+      dto.deliveryWindowEnd === undefined ? current.deliveryWindowEnd : dto.deliveryWindowEnd,
+    );
     return this.prisma.order.update({
       where: { id },
       data: dto,

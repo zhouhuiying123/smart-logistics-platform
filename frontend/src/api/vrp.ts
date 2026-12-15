@@ -9,7 +9,7 @@ export interface OptimizeRequest {
 
 export interface RouteStop {
   orderId: number
-  seq: number
+  seq?: number
   lng: number
   lat: number
 }
